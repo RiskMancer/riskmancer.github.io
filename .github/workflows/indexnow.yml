@@ -1,0 +1,46 @@
+# 網站更新後，自動通知 IndexNow（Bing 等搜尋引擎），讓新內容更快被收錄。
+# 觸發時機：GitHub Pages 每次重新建置完成後（main 有新的 commit 就會建置）。
+# 也可以到 Actions 分頁手動執行（Run workflow）。
+# 通知的網址清單直接讀 sitemap.xml，之後 sitemap 加了頁面就會自動一起通知。
+# 金鑰檔 1b479ae22ca6133217f36eec715265b4.txt 放在網站根目錄，搜尋引擎用它確認通知是我們發的；金鑰本來就是公開的，不是密碼。
+name: IndexNow 通知
+
+on:
+  page_build:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  notify:
+    if: github.event_name == 'workflow_dispatch' || github.event.build.status == 'built'
+    runs-on: ubuntu-latest
+    env:
+      HOST: www.riskmancer.com
+      KEY: 1b479ae22ca6133217f36eec715265b4
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 等網站 CDN 更新
+        run: sleep 60
+
+      - name: 送出 sitemap 裡的網址
+        run: |
+          python3 - <<'PY'
+          import json, os, re, urllib.request
+          host, key = os.environ["HOST"], os.environ["KEY"]
+          urls = re.findall(r"<loc>\s*([^<\s]+)\s*</loc>", open("sitemap.xml", encoding="utf-8").read())
+          print("要通知的網址：", *urls, sep="\n  ")
+          body = json.dumps({
+              "host": host,
+              "key": key,
+              "keyLocation": f"https://{host}/{key}.txt",
+              "urlList": urls,
+          }).encode()
+          req = urllib.request.Request(
+              "https://api.indexnow.org/indexnow", data=body,
+              headers={"Content-Type": "application/json; charset=utf-8"})
+          with urllib.request.urlopen(req, timeout=30) as r:
+              print("IndexNow 回應：", r.status)  # 200 或 202 都代表收到了
+          PY
